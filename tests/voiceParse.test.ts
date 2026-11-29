@@ -148,6 +148,28 @@ describe("edge cases speech-to-text produces", () => {
   });
 });
 
+describe("typos and loose spelling (owner's real phone input)", () => {
+  it("naliku 8 tu maniku alram veii — typed on the phone, 2026-11-29", () => {
+    expect(parse("naliku 8 tu maniku alram veii")).toEqual([
+      { type: "alarm", time: "08:00", date: TOMORROW },
+    ]);
+  });
+
+  it.each([
+    "nalliku 8 manikku alarm",
+    "naalaikki 8 manikku alaram",
+    "Naliku 8 Mani ku Alarm vechiru",
+    "naliku 8 manikki allarm",
+  ])("%s", (input) => {
+    expect(parse(input)).toEqual([{ type: "alarm", time: "08:00", date: TOMORROW }]);
+  });
+
+  it("doesn't stretch short words into keywords", () => {
+    // "alam" / "nalla" are real words; they must not become alarm / tomorrow.
+    expect(parse("nalla alam")[0].type).toBe("unknown");
+  });
+});
+
 describe("safety", () => {
   it("returns nothing for empty speech", () => {
     expect(parse("   ")).toEqual([]);

@@ -71,6 +71,37 @@ const LEADING_FILLER = [
 const isMustVerb = (w: string) =>
   w.length > 4 && /(?:anum|aanum|num)$/.test(w) && !/^(minimum|maximum)$/.test(w);
 
+/**
+ * Edit distance with adjacent swaps counted as one edit ("alram" → "alarm").
+ * Speech-to-text and thumbs both mangle spelling; a keyword one slip away
+ * is still that keyword.
+ */
+function editDistance(a: string, b: string): number {
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) =>
+    Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
+  );
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/** Keywords worth rescuing from a typo. Short ones are left alone: "alam"
+ *  and "nalla" are real words, and one edit away is too close at 4 letters. */
+const FUZZY_TARGETS = ["alarm", ...Object.keys(DAY_WORDS).filter((w) => w.length >= 6)];
+
+function canonical(word: string): string {
+  if (word.length < 5 || word in DAY_WORDS || /\d/.test(word)) return word;
+  for (const t of FUZZY_TARGETS) if (editDistance(word, t) <= 1) return t;
+  return word;
+}
+
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 function normalize(text: string): string {
@@ -176,7 +207,7 @@ export function parseVoiceCommand(text: string, now = new Date()): VoiceAction[]
   const actions: VoiceAction[] = [];
   let dayContext: number | null = null;
 
-  for (const clauseWords of clausesOf(norm.split(" "))) {
+  for (const clauseWords of clausesOf(norm.split(" ").map(canonical))) {
     const clause = clauseWords.join(" ");
     const said = dayOffsetIn(clauseWords);
     if (said !== null) dayContext = said;
