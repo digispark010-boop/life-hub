@@ -62,6 +62,9 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
   const [saving, setSaving] = useState(false);
   const [canListen, setCanListen] = useState(false);
   const [listening, setListening] = useState(false);
+  /** What the mic did, shown in the card itself: toasts can sit behind the
+   *  sheet, and "no response" on a phone is impossible to diagnose. */
+  const [micStatus, setMicStatus] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -77,19 +80,26 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
 
   const listen = async () => {
     setListening(true);
+    setMicStatus("Listening…");
     try {
       const heard = await listenOnce();
       if (!heard) {
-        toast("Didn't hear anything. Try again a little closer.", "error");
+        setMicStatus("Heard nothing. Try again a little closer to the phone.");
         return;
       }
+      setMicStatus(`Heard: “${heard}”`);
       setText(heard);
       understand(heard);
     } catch (err) {
       console.error(err);
-      toast(err instanceof Error && /permission/i.test(err.message)
-        ? "Turn on the microphone for Life Mentor in your phone's Settings → Apps."
-        : "Couldn't listen just now. You can type it instead.", "error");
+      const raw = err instanceof Error ? err.message : String(err);
+      setMicStatus(
+        /permission/i.test(raw)
+          ? "Microphone is off for Life Mentor. Turn it on in Settings → Apps."
+          : // Keep the raw code: it is what tells "cancelled" (0) from a
+            // recogniser fault, and the owner can read it back to us.
+            `Couldn't listen (${raw || "no detail"}). You can type it instead.`,
+      );
     } finally {
       setListening(false);
     }
@@ -146,6 +156,11 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
           Go
         </Button>
       </div>
+      {micStatus && (
+        <p role="status" className="text-sm font-medium text-slate-700 dark:text-slate-200">
+          {micStatus}
+        </p>
+      )}
       {canListen && (
         <p className="text-caption text-slate-500 dark:text-slate-400">
           Your phone's speech service turns voice into text and may go online to
