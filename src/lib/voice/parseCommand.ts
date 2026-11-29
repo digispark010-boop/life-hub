@@ -109,7 +109,8 @@ function normalize(text: string): string {
     .toLowerCase()
     .replace(/(\d),(?=\d{3}\b)/g, "$1") // 12,000 → 12000
     .replace(/o['’]?\s?clock/g, "oclock")
-    .replace(/(\d)(am|pm|rs)\b/g, "$1 $2")
+    // "8tu", "6mani", "8am": a number glued to a word is two words.
+    .replace(/(\d)([a-z])/g, "$1 $2")
     .replace(/₹\s*/g, "₹ ")
     .replace(/[^\w\s:.₹]/g, " ")
     .replace(/\.(?!\d)/g, " ")

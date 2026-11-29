@@ -164,6 +164,18 @@ describe("typos and loose spelling (owner's real phone input)", () => {
     expect(parse(input)).toEqual([{ type: "alarm", time: "08:00", date: TOMORROW }]);
   });
 
+  it("naalaiku 8tu maniku alarm vechiru — number glued to a word (phone, 2026-11-29)", () => {
+    expect(parse("naalaiku 8tu maniku alarm vechiru")).toEqual([
+      { type: "alarm", time: "08:00", date: TOMORROW },
+    ]);
+  });
+
+  it("naalaikum — what Google heard for 'naalaiku'", () => {
+    expect(parse("naalaikum 8 manikku alarm")).toEqual([
+      { type: "alarm", time: "08:00", date: TOMORROW },
+    ]);
+  });
+
   it("doesn't stretch short words into keywords", () => {
     // "alam" / "nalla" are real words; they must not become alarm / tomorrow.
     expect(parse("nalla alam")[0].type).toBe("unknown");

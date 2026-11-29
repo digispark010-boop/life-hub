@@ -87,9 +87,13 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
         setMicStatus("Heard nothing. Try again a little closer to the phone.");
         return;
       }
-      setMicStatus(`Heard: “${heard}”`);
-      setText(heard);
-      understand(heard);
+      // Add to what's already there instead of replacing it. Google stops
+      // listening at the first pause ("naalaikum" and nothing after, on the
+      // owner's phone), so a sentence often takes two taps.
+      const combined = text.trim() ? `${text.trim()} ${heard}` : heard;
+      setMicStatus(`Heard: “${heard}” — tap the mic again to add more.`);
+      setText(combined);
+      understand(combined);
     } catch (err) {
       console.error(err);
       const raw = err instanceof Error ? err.message : String(err);
