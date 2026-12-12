@@ -31,7 +31,8 @@
 
     <!-- Permissions -->
 
-    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- INTERNET is intentionally omitted: the app makes zero network calls
+         and Capacitor serves the bundle from local assets. -->
     <!-- Alarm mission: vibration, wake lock while ringing, and notifications
          (habit/task/note reminders, missed-alarm alerts). -->
     <uses-permission android:name="android.permission.VIBRATE" />
