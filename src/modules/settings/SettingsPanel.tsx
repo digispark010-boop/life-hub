@@ -22,8 +22,11 @@ import {
 import { CloseButton } from "../../components/IconButton";
 import {
   BellIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   DownloadIcon,
   MoonIcon,
+  NoteIcon,
   SunIcon,
   SunriseIcon,
   UploadIcon,
@@ -124,6 +127,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [darkMode, toggleDark] = useDarkMode();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [diag, setDiag] = useState<ReminderDiagnostics | null>(null);
+  const [showPrivacy, setShowPrivacy] = useState(false);
   // undefined (pre-existing installs) and `true` both mean on — see db.ts.
   const nightOn = settings?.nightReminderEnabled !== false;
 
@@ -420,6 +424,45 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             onChange={handleImport}
             className="hidden"
           />
+          <Row
+            icon={<NoteIcon size={16} />}
+            label="Privacy policy"
+            hint="No account, no servers, no ads or tracking"
+            onClick={() => setShowPrivacy((v) => !v)}
+            trailing={
+              showPrivacy ? (
+                <ChevronDownIcon size={16} className="text-slate-500 dark:text-slate-400" />
+              ) : (
+                <ChevronRightIcon size={16} className="text-slate-500 dark:text-slate-400" />
+              )
+            }
+          />
+          {showPrivacy && (
+            <div className="space-y-2 px-3 pb-3 text-caption text-slate-600 dark:text-slate-300">
+              <p>
+                Life Mentor stores your habits, tasks, notes, goals, alarms,
+                money records, and health entries locally on your device. The
+                app has no account, no ads, no analytics, and makes no network
+                requests.
+              </p>
+              <p>
+                If Android Google Backup is enabled in your phone settings,
+                Android may back up app data to your own encrypted Google
+                account. We never receive any of it.
+              </p>
+              <p>
+                Full policy:{" "}
+                <a
+                  href="https://ragulsapp.github.io/life-hub/privacy.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline text-cyan-600 dark:text-cyan-400"
+                >
+                  ragulsapp.github.io/life-hub/privacy.html
+                </a>
+              </p>
+            </div>
+          )}
         </Section>
 
         <p className="px-3 text-center text-xs text-slate-500 dark:text-slate-400">

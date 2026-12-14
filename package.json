@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "vitest run",
+    "play:check": "node scripts/play-preflight.mjs",
     "preview": "vite preview",
     "postinstall": "node scripts/patch-local-notifications.mjs"
   },

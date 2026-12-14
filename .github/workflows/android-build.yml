@@ -14,6 +14,7 @@ jobs:
     env:
       # Secrets can't be tested in a step's `if:` directly.
       HAS_RELEASE_KEY: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+      HAS_PLAY_SA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,6 +39,9 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Play Store pre-flight policy check
+        run: npm run play:check
 
       - name: Build web app
         run: npm run build
@@ -78,6 +82,19 @@ jobs:
         with:
           name: life-mentor-release-aab
           path: android/app/build/outputs/bundle/release/*.aab
+
+      # Optional auto-upload to Google Play Closed Testing (beta track).
+      # Inactive until PLAY_SERVICE_ACCOUNT_JSON is added to GitHub Secrets
+      # (note: upload the very first AAB manually in Play Console first).
+      - name: Upload AAB to Google Play (Closed Testing)
+        if: ${{ env.HAS_RELEASE_KEY == 'true' && env.HAS_PLAY_SA == 'true' }}
+        uses: r0adkll/upload-google-play@v1.1.3
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.ragulkumar.lifehub
+          releaseFiles: android/app/build/outputs/bundle/release/*.aab
+          track: beta
+          status: completed
 
       - name: Locate APK
         id: apk
