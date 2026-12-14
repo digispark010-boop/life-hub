@@ -453,12 +453,12 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
               <p>
                 Full policy:{" "}
                 <a
-                  href="https://ragulsapp.github.io/life-hub/privacy.html"
+                  href="https://digispark010-boop.github.io/life-hub/privacy.html"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="underline text-cyan-600 dark:text-cyan-400"
                 >
-                  ragulsapp.github.io/life-hub/privacy.html
+                  digispark010-boop.github.io/life-hub/privacy.html
                 </a>
               </p>
             </div>

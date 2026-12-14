@@ -68,7 +68,7 @@ check(
 );
 
 // 3. Privacy policy: public page + in-app link (required by Google Play)
-const privacyUrl = "https://ragulsapp.github.io/life-hub/privacy.html";
+const privacyUrl = "https://digispark010-boop.github.io/life-hub/privacy.html";
 check("public/privacy.html exists", existsSync(resolve(root, "public/privacy.html")));
 const srcFiles = walkFiles(resolve(root, "src"), [".ts", ".tsx"]);
 const hasInAppPrivacy = srcFiles.some((f) => readFileSync(f, "utf8").includes(privacyUrl));
