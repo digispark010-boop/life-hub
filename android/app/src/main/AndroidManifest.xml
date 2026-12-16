@@ -32,6 +32,11 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice: the in-app recorder (whole message, sent to the owner's voice
+         server). The WebView asks for RECORD_AUDIO the first time; Android
+         also wants MODIFY_AUDIO_SETTINGS for WebView microphone capture. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Alarm mission: vibration, wake lock while ringing, and notifications
          (habit/task/note reminders, missed-alarm alerts). -->
     <uses-permission android:name="android.permission.VIBRATE" />

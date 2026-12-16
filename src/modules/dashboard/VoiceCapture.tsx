@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { Mic } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Mic, Square } from "lucide-react";
 import { Button } from "../../components/Button";
 import { inputClass } from "../../components/inputStyles";
 import {
@@ -13,6 +14,8 @@ import {
 import { parseVoiceCommand, type VoiceAction } from "../../lib/voice/parseCommand";
 import { applyVoiceActions } from "../../lib/voice/applyActions";
 import { listenOnce, voiceAvailable } from "../../lib/voice/listen";
+import { canRecord, MAX_SECONDS, startRecording, type Recording } from "../../lib/voice/record";
+import { serverVoiceConfigured, transcribeOnServer } from "../../lib/voice/transcribe";
 import { toast } from "../../lib/toast";
 
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -65,20 +68,107 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
   /** What the mic did, shown in the card itself: toasts can sit behind the
    *  sheet, and "no response" on a phone is impossible to diagnose. */
   const [micStatus, setMicStatus] = useState("");
+  /** "server": record the whole message and send it to the owner's voice
+   *  server. "phone": Android's own listener, which stops at a pause. The
+   *  server is tried first; after it fails once, the next tap uses the phone. */
+  const [mode, setMode] = useState<"server" | "phone">(() =>
+    serverVoiceConfigured() && Capacitor.isNativePlatform() && canRecord() ? "server" : "phone",
+  );
+  const [phoneListener, setPhoneListener] = useState(false);
+  const recordingRef = useRef<Recording | null>(null);
+  const [recordingSecs, setRecordingSecs] = useState<number | null>(null);
 
   useEffect(() => {
     let alive = true;
-    voiceAvailable().then((ok) => alive && setCanListen(ok));
+    voiceAvailable().then((ok) => {
+      if (!alive) return;
+      setPhoneListener(ok);
+      setCanListen(ok || mode === "server");
+    });
     return () => {
       alive = false;
+      recordingRef.current?.cancel();
     };
+    // Checked once when the card opens; mode only narrows from here.
   }, []);
+
+  const isRecording = recordingSecs !== null;
+  useEffect(() => {
+    if (!isRecording) return;
+    const id = setInterval(() => setRecordingSecs((s) => (s === null ? s : s + 1)), 1000);
+    return () => clearInterval(id);
+  }, [isRecording]);
 
   const understand = (sentence = text) => {
     setProposed(parseVoiceCommand(sentence));
   };
 
+  const addHeard = (heard: string, again: string) => {
+    const combined = text.trim() ? `${text.trim()} ${heard}` : heard;
+    setMicStatus(`Heard: “${heard}” — ${again}`);
+    setText(combined);
+    understand(combined);
+  };
+
+  const finishRecording = async () => {
+    const rec = recordingRef.current;
+    if (!rec) return;
+    recordingRef.current = null;
+    setRecordingSecs(null);
+    setListening(true);
+    setMicStatus("Turning your voice into text…");
+    try {
+      const { base64, seconds, loud } = await rec.stop();
+      if (seconds < 0.5 || !loud) {
+        setMicStatus("Heard nothing. Tap the mic, speak, then tap stop.");
+        return;
+      }
+      const heard = await transcribeOnServer(base64);
+      if (!heard) {
+        setMicStatus("Couldn't make out any words. Try again a little closer to the phone.");
+        return;
+      }
+      addHeard(heard, "tap the mic again to add more.");
+    } catch (err) {
+      console.error(err);
+      const raw = err instanceof Error ? err.message : String(err);
+      if (phoneListener) {
+        setMode("phone");
+        setMicStatus(`Couldn't turn that into text (${raw || "no detail"}). Tap the mic again to use the phone's listener.`);
+      } else {
+        setMicStatus(`Couldn't turn that into text (${raw || "no detail"}). You can type it instead.`);
+      }
+    } finally {
+      setListening(false);
+    }
+  };
+
+  const record = async () => {
+    if (recordingRef.current) {
+      await finishRecording();
+      return;
+    }
+    try {
+      recordingRef.current = await startRecording(() => void finishRecording());
+      setRecordingSecs(0);
+      setMicStatus("Recording… say everything, then tap stop.");
+    } catch (err) {
+      console.error(err);
+      const raw = err instanceof Error ? err.message : String(err);
+      if (phoneListener) setMode("phone");
+      setMicStatus(
+        /permission|denied|notallowed/i.test(raw)
+          ? "Microphone is off for Life Mentor. Turn it on in Settings → Apps."
+          : `Couldn't start recording (${raw || "no detail"}).${phoneListener ? " Tap the mic again to use the phone's listener." : ""}`,
+      );
+    }
+  };
+
   const listen = async () => {
+    if (mode === "server") {
+      await record();
+      return;
+    }
     setListening(true);
     setMicStatus("Listening…");
     try {
@@ -90,10 +180,7 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
       // Add to what's already there instead of replacing it. Google stops
       // listening at the first pause ("naalaikum" and nothing after, on the
       // owner's phone), so a sentence often takes two taps.
-      const combined = text.trim() ? `${text.trim()} ${heard}` : heard;
-      setMicStatus(`Heard: “${heard}” — tap the mic again to add more.`);
-      setText(combined);
-      understand(combined);
+      addHeard(heard, "tap the mic again to add more.");
     } catch (err) {
       console.error(err);
       const raw = err instanceof Error ? err.message : String(err);
@@ -150,10 +237,12 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
             type="button"
             onClick={listen}
             disabled={listening}
-            aria-label="Speak"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-teal-600 text-white disabled:opacity-50"
+            aria-label={isRecording ? "Stop recording" : "Speak"}
+            className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-white disabled:opacity-50 ${
+              isRecording ? "bg-rose-600" : "bg-teal-600"
+            }`}
           >
-            <Mic size={20} />
+            {isRecording ? <Square size={18} /> : <Mic size={20} />}
           </button>
         )}
         <Button onClick={() => understand()} disabled={!text.trim()}>
@@ -163,12 +252,14 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
       {micStatus && (
         <p role="status" className="text-sm font-medium text-slate-700 dark:text-slate-200">
           {micStatus}
+          {isRecording && ` ${recordingSecs}s / ${MAX_SECONDS}s`}
         </p>
       )}
       {canListen && (
         <p className="text-caption text-slate-500 dark:text-slate-400">
-          Your phone's speech service turns voice into text and may go online to
-          do it. Life Mentor only gets the text.
+          {mode === "server"
+            ? "Your recording goes to your own Life Mentor voice server, which uses a speech-to-text service (Fish Audio, through OpenRouter) to turn it into text. The recording isn't kept on the phone."
+            : "Your phone's speech service turns voice into text and may go online to do it. Life Mentor only gets the text."}
         </p>
       )}
 

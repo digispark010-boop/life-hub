@@ -41,7 +41,12 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # Voice server (voice-commands test build only uses it). The key comes
+      # from the VOICE_KEY repo secret; without it the app keeps using the
+      # phone's own listener. Never commit the key itself.
       - name: Build web app
+        env:
+          VITE_VOICE_KEY: ${{ secrets.VOICE_KEY }}
         run: npm run build
 
       - name: Sync Capacitor Android project
