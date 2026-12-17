@@ -16,6 +16,7 @@ import { applyVoiceActions } from "../../lib/voice/applyActions";
 import { listenOnce, voiceAvailable } from "../../lib/voice/listen";
 import { canRecord, MAX_SECONDS, startRecording, type Recording } from "../../lib/voice/record";
 import { serverVoiceConfigured, transcribeOnServer } from "../../lib/voice/transcribe";
+import { sortOnServer } from "../../lib/voice/sortOnServer";
 import { toast } from "../../lib/toast";
 
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -99,15 +100,39 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
     return () => clearInterval(id);
   }, [isRecording]);
 
-  const understand = (sentence = text) => {
-    setProposed(parseVoiceCommand(sentence));
+  /** Each sort gets a number, so a slow server answer for an older
+   *  sentence never replaces the items for the newer one. */
+  const sortRun = useRef(0);
+  const [sorting, setSorting] = useState(false);
+
+  /** Sorts the sentence into items. The owner's server (a free Groq model)
+   *  reads loose Tanglish better than the phone's rules, so it goes first
+   *  when the voice key is set; the rules are used when it can't help. */
+  const understand = async (sentence = text) => {
+    const run = ++sortRun.current;
+    if (!serverVoiceConfigured()) {
+      setProposed(parseVoiceCommand(sentence));
+      return;
+    }
+    setSorting(true);
+    setProposed(null);
+    let items: VoiceAction[];
+    try {
+      items = await sortOnServer(sentence);
+    } catch (err) {
+      console.error(err);
+      items = parseVoiceCommand(sentence);
+    }
+    if (run !== sortRun.current) return;
+    setProposed(items);
+    setSorting(false);
   };
 
   const addHeard = (heard: string, again: string) => {
     const combined = text.trim() ? `${text.trim()} ${heard}` : heard;
     setMicStatus(`Heard: “${heard}” — ${again}`);
     setText(combined);
-    understand(combined);
+    void understand(combined);
   };
 
   const finishRecording = async () => {
@@ -225,10 +250,12 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
           id="voice-text"
           value={text}
           onChange={(e) => {
+            sortRun.current++;
+            setSorting(false);
             setText(e.target.value);
             setProposed(null);
           }}
-          onKeyDown={(e) => e.key === "Enter" && text.trim() && understand()}
+          onKeyDown={(e) => e.key === "Enter" && text.trim() && !sorting && void understand()}
           placeholder="naliku 8 manikku alarm, bank ku call pannanum…"
           className={inputClass}
         />
@@ -245,7 +272,7 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
             {isRecording ? <Square size={18} /> : <Mic size={20} />}
           </button>
         )}
-        <Button onClick={() => understand()} disabled={!text.trim()}>
+        <Button onClick={() => void understand()} disabled={!text.trim() || sorting}>
           Go
         </Button>
       </div>
@@ -258,8 +285,16 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
       {canListen && (
         <p className="text-caption text-slate-500 dark:text-slate-400">
           {mode === "server"
-            ? "Your recording goes to your own Life Mentor voice server, which uses a speech-to-text service (Whisper, run by Groq) to turn it into text. The recording isn't kept on the phone."
+            ? "Your recording goes to your own Life Mentor voice server, which uses a speech-to-text service (Whisper, run by Groq) to turn it into text and a free Groq AI model to sort the text into items. The recording isn't kept on the phone."
             : "Your phone's speech service turns voice into text and may go online to do it. Life Mentor only gets the text."}
+          {mode === "phone" && serverVoiceConfigured() &&
+            " The text is then sorted into items on your own Life Mentor server, using a free Groq AI model."}
+        </p>
+      )}
+
+      {sorting && (
+        <p role="status" className="text-sm text-slate-500 dark:text-slate-400">
+          Sorting into alarms, tasks and expenses…
         </p>
       )}
 

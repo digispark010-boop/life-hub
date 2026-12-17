@@ -34,8 +34,18 @@ const AM_WORDS = /\b(am|morning|kaalai|kaalaila|kalai|kalaila|kaalaiyila)\b/;
 const ALARM_WORDS = /\b(alarm|ezhuppu|ezhupu|wake)\b/;
 const NOTE_TRIGGER = /^(?:(?:idha|itha|this)\s+)?(?:note\s+pannu|note\s+panni\s+vai|ezhudhi\s+vai|ezhuthi\s+vai|note|write\s+down)\b\s*/;
 const NOTE_INSIDE = /\b(?:idha|itha|this)?\s*(?:ezhudhi|ezhuthi)\s+vai\b\s*/;
-const CURRENCY = /\b(rupees|rupee|rs|ruba|roobai|inr)\b|₹/;
-const SPEND = /\b(selavu|spent|spend|pottaen|potten|pottan|kuduthen|kuduthaen)\b/;
+const CURRENCY = /\b(rupees|rupee|rs|ruba|rubaa|rupa|rupaa|roobai|inr)\b|₹/;
+const SPEND = /\b(selavu|spent|spend|expense|expenses|pottaen|potten|pottan|kuduthen|kuduthaen)\b/;
+/** "remind" as Whisper spells it in a Tanglish sentence ("remain pannavum"). */
+const REMIND_WORDS = new Set(["remind", "remaind", "remain", "reminder", "remainder"]);
+/** Glue words that carry no item of their own: "athai ait pannitu" (add it). */
+const GLUE_WORDS = new Set([
+  "athai", "adhai", "atha", "adha", "ait", "add", "pannitu", "pannidu", "vanthu", "vandhu",
+  "ok", "okay", "sari",
+]);
+/** "2 naal piraku", "3 naalkkup piraku", "after 2 days", "in 4 days": N days from today. */
+const DAYS_LATER =
+  /\b(?:(?:after|in) (\d{1,2}) days?|(\d{1,2}) (?:naal\w*|days?) (?:piraku|pirahu|kazhichu|kalichu|kalichi|later|appuram|apram))\b/;
 
 /** Spoken category word → the app's starter category names. */
 const CATEGORY_WORDS: Record<string, string> = {
@@ -50,7 +60,7 @@ const CATEGORY_WORDS: Record<string, string> = {
   shopping: "Shopping", dress: "Shopping", clothes: "Shopping", shoes: "Shopping",
   medicine: "Health", hospital: "Health", doctor: "Health", tablet: "Health",
   pharmacy: "Health", health: "Health",
-  rent: "Rent", vaadagai: "Rent",
+  rent: "Rent", vaadagai: "Rent", travel: "Transport", trip: "Transport",
   recharge: "Subscriptions", netflix: "Subscriptions", subscription: "Subscriptions",
 };
 
@@ -58,7 +68,8 @@ const CATEGORY_WORDS: Record<string, string> = {
 const EXPENSE_FILLER = new Set([
   "ku", "kku", "la", "on", "for", "ah", "a", "the", "i", "naan", "panninen",
   "aachu", "achu", "selavu", "spent", "spend", "pottaen", "potten", "pottan",
-  "kuduthen", "kuduthaen", "rupees", "rupee", "rs", "ruba", "roobai", "inr",
+  "kuduthen", "kuduthaen", "rupees", "rupee", "rs", "ruba", "rubaa", "rupa", "rupaa",
+  "roobai", "inr", "expense", "expenses",
 ]);
 
 const LEADING_FILLER = [
@@ -67,9 +78,14 @@ const LEADING_FILLER = [
   "enakku", "enaku", "naan", "to",
 ];
 
-/** Tanglish "must do" verb: pannanum, anuppanum, vaanganum, poganum… */
+/** Tanglish "must do" verb: pannanum, anuppanum, vaanganum, poganum…
+ *  and the polite "please do" form Whisper writes: tharavum, pannavum. */
 const isMustVerb = (w: string) =>
-  w.length > 4 && /(?:anum|aanum|num)$/.test(w) && !/^(minimum|maximum)$/.test(w);
+  (w.length > 4 && /(?:anum|aanum|num)$/.test(w) && !/^(minimum|maximum)$/.test(w)) ||
+  (w.length > 5 && /avum$/.test(w));
+
+/** Whisper's spellings of "alarm" in Tanglish speech: alaram, alarum, azhairum. */
+const ALARM_SPELLING = /^a(?:l|z|zh)ai?r[au]m$/;
 
 /**
  * Edit distance with adjacent swaps counted as one edit ("alram" → "alarm").
@@ -98,6 +114,7 @@ const FUZZY_TARGETS = ["alarm", ...Object.keys(DAY_WORDS).filter((w) => w.length
 
 function canonical(word: string): string {
   if (word.length < 5 || word in DAY_WORDS || /\d/.test(word)) return word;
+  if (ALARM_SPELLING.test(word)) return "alarm";
   for (const t of FUZZY_TARGETS) if (editDistance(word, t) <= 1) return t;
   return word;
 }
@@ -168,6 +185,22 @@ function stripLeading(words: string[]): string[] {
   return out;
 }
 
+/** Drop "athai ait pannitu" / "remain pannavum" from the end of a title. */
+function stripTrailing(words: string[]): string[] {
+  const out = [...words];
+  for (;;) {
+    const last = out[out.length - 1];
+    if (last === undefined) return out;
+    if (GLUE_WORDS.has(last) || REMIND_WORDS.has(last)) {
+      out.pop();
+    } else if (/^pann/.test(last) && REMIND_WORDS.has(out[out.length - 2] ?? "")) {
+      out.splice(-2, 2);
+    } else {
+      return out;
+    }
+  }
+}
+
 /** Split on connector words, then after each "must do" verb. */
 function clausesOf(words: string[]): string[][] {
   const clauses: string[][] = [];
@@ -209,10 +242,22 @@ export function parseVoiceCommand(text: string, now = new Date()): VoiceAction[]
   let dayContext: number | null = null;
 
   for (const clauseWords of clausesOf(norm.split(" ").map(canonical))) {
-    const clause = clauseWords.join(" ");
-    const said = dayOffsetIn(clauseWords);
+    // "athai ait pannitu" (add it) after a must-verb is its own clause of
+    // glue words only. It asks for nothing, so it makes no line.
+    if (clauseWords.every((w) => GLUE_WORDS.has(w))) continue;
+    let clause = clauseWords.join(" ");
+    let laterBy: number | null = null;
+    const later = clause.match(DAYS_LATER);
+    if (later) {
+      laterBy = Number(later[1] ?? later[2]);
+      clause = (clause.slice(0, later.index) + " " + clause.slice(later.index! + later[0].length))
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+    const words = clause.split(" ");
+    const said = laterBy ?? dayOffsetIn(words);
     if (said !== null) dayContext = said;
-    const content = clauseWords.filter((w) => !(w in DAY_WORDS));
+    const content = words.filter((w) => !(w in DAY_WORDS));
 
     if (ALARM_WORDS.test(clause)) {
       const t = timeIn(content.join(" "));
@@ -230,6 +275,22 @@ export function parseVoiceCommand(text: string, now = new Date()): VoiceAction[]
       continue;
     }
 
+    // Money still to give or send ("Gopal ku 1000 rupaa tharavum") is a job
+    // to do, not money spent; only a spend word makes it an expense.
+    const isRemind = /^(?:\w+ )?remind me\b/.test(clause) || content.some((w) => REMIND_WORDS.has(w));
+    const asksToDo = isRemind || content.some(isMustVerb);
+    if (asksToDo && !SPEND.test(clause)) {
+      const title = stripTrailing(stripLeading(content)).join(" ");
+      if (title) {
+        actions.push({
+          type: "task",
+          title: cap(title),
+          ...(dayContext !== null ? { dueDate: addDays(now, dayContext) } : {}),
+        });
+        continue;
+      }
+    }
+
     const amount = content.join(" ").match(/(?:₹ )?\b(\d+(?:\.\d+)?)\b/);
     const categoryWord = content.find((w) => w in CATEGORY_WORDS);
     if (amount && (CURRENCY.test(clause) || SPEND.test(clause) || categoryWord)) {
@@ -244,9 +305,8 @@ export function parseVoiceCommand(text: string, now = new Date()): VoiceAction[]
       continue;
     }
 
-    const isRemind = /^(?:\w+ )?remind me\b/.test(clause);
-    if (isRemind || content.some(isMustVerb)) {
-      const title = stripLeading(content).join(" ");
+    if (asksToDo) {
+      const title = stripTrailing(stripLeading(content)).join(" ");
       if (title) {
         actions.push({
           type: "task",
