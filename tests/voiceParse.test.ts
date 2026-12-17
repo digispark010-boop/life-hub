@@ -191,3 +191,54 @@ describe("safety", () => {
     expect(parse("hmm okay")).toEqual([{ type: "unknown", text: "hmm okay" }]);
   });
 });
+
+describe("Tanglish as Whisper writes it (owner's phone, 2026-12-17)", () => {
+  // Thursday 2026-12-17, 22:56. One recorded message, four things in it.
+  const at = new Date(2026, 11, 17, 22, 56);
+  const heard =
+    "koppal 1000 rupaa kaasthu tharavum athai ait pannitu, then expenses 500 rupees for travel and " +
+    "Google search consolel register pannirukka vaelaippaiththai athai vanthu 2 naalkkup piraku " +
+    "remain pannavum naalaikku akkaalala 6 manikku azhairum vaissirum";
+
+  it("sorts all four: money to give, travel spend, reminder in 2 days, 6 AM alarm", () => {
+    expect(parseVoiceCommand(heard, at)).toEqual([
+      { type: "task", title: "Koppal 1000 rupaa kaasthu tharavum" },
+      { type: "expense", amount: 500, category: "Transport" },
+      {
+        type: "task",
+        title: "Google search consolel register pannirukka vaelaippaiththai",
+        dueDate: "2026-12-19",
+      },
+      { type: "alarm", time: "06:00", date: "2026-12-18" },
+    ]);
+  });
+
+  it("money still to give is a task; money spent is an expense", () => {
+    expect(parse("amma ku 2000 rupaa anuppanum")).toEqual([
+      { type: "task", title: "Amma ku 2000 rupaa anuppanum" },
+    ]);
+    expect(parse("2000 rupaa selavu shopping")).toEqual([
+      { type: "expense", amount: 2000, category: "Shopping" },
+    ]);
+  });
+
+  it.each([
+    ["3 naal piraku bank ku call pannavum", "2026-12-01"],
+    ["remind me to renew insurance in 5 days", "2026-12-03"],
+    ["after 2 days gas booking pannanum", "2026-11-30"],
+  ])("%s → due %s", (input, dueDate) => {
+    expect(parse(input)[0]).toMatchObject({ type: "task", dueDate });
+  });
+
+  it.each(["alaram", "alarum", "azhairum", "azharam"])("'%s' is alarm", (word) => {
+    expect(parse(`naalaikku 6 manikku ${word} vaissirum`)).toEqual([
+      { type: "alarm", time: "06:00", date: TOMORROW },
+    ]);
+  });
+
+  it("glue words alone make no line", () => {
+    expect(parse("bank ku call pannanum athai ait pannitu")).toEqual([
+      { type: "task", title: "Bank ku call pannanum" },
+    ]);
+  });
+});

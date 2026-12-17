@@ -20,7 +20,7 @@ export function serverVoiceConfigured(): boolean {
   return VOICE_KEY.length > 0;
 }
 
-function readBody(raw: unknown): { text?: unknown; error?: unknown } | null {
+export function readBody(raw: unknown): Record<string, unknown> | null {
   if (typeof raw === "string") {
     try {
       return JSON.parse(raw);
@@ -28,35 +28,31 @@ function readBody(raw: unknown): { text?: unknown; error?: unknown } | null {
       return null;
     }
   }
-  return raw && typeof raw === "object" ? (raw as { text?: unknown; error?: unknown }) : null;
+  return raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
 }
 
-/** Resolves with the heard text in Latin letters ("" if nothing was said). */
-export async function transcribeOnServer(base64Wav: string): Promise<string> {
+/** POSTs JSON to the owner's voice server with the voice key. */
+export async function postToVoiceServer(
+  url: string,
+  data: Record<string, unknown>,
+  readTimeout = 90000,
+): Promise<{ status: number; raw: unknown }> {
   const headers = {
     "Content-Type": "application/json",
     Authorization: `Basic ${btoa(`lifementor:${VOICE_KEY}`)}`,
   };
-  const data = { audio: base64Wav, format: "wav" };
-
-  let status: number;
-  let raw: unknown;
   if (Capacitor.isNativePlatform()) {
     // Native HTTP: no browser CORS rules between the app and the server.
-    const res = await CapacitorHttp.post({
-      url: VOICE_URL,
-      headers,
-      data,
-      connectTimeout: 15000,
-      readTimeout: 90000,
-    });
-    status = res.status;
-    raw = res.data;
-  } else {
-    const res = await fetch(VOICE_URL, { method: "POST", headers, body: JSON.stringify(data) });
-    status = res.status;
-    raw = await res.text();
+    const res = await CapacitorHttp.post({ url, headers, data, connectTimeout: 15000, readTimeout });
+    return { status: res.status, raw: res.data };
   }
+  const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(data) });
+  return { status: res.status, raw: await res.text() };
+}
+
+/** Resolves with the heard text in Latin letters ("" if nothing was said). */
+export async function transcribeOnServer(base64Wav: string): Promise<string> {
+  const { status, raw } = await postToVoiceServer(VOICE_URL, { audio: base64Wav, format: "wav" });
 
   const body = readBody(raw);
   if (status >= 200 && status < 300 && typeof body?.text === "string") {
