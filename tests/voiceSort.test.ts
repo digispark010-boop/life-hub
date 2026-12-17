@@ -63,4 +63,18 @@ describe("items from the sorting server", () => {
     expect(cleanActions(undefined)).toEqual([]);
     expect(cleanActions({ type: "task", title: "a" })).toEqual([]);
   });
+
+  it("keeps a reminder's name on its alarm, trimmed and cut to 60 letters", () => {
+    expect(
+      cleanActions([
+        { type: "alarm", time: "17:00", date: "2026-12-18", label: "  Doomsday ticket  " },
+        { type: "alarm", time: "06:00", date: "2026-12-18", label: "   " },
+        { type: "alarm", time: "07:00", date: "2026-12-18", label: "x".repeat(80) },
+      ]),
+    ).toEqual([
+      { type: "alarm", time: "17:00", date: "2026-12-18", label: "Doomsday ticket" },
+      { type: "alarm", time: "06:00", date: "2026-12-18" },
+      { type: "alarm", time: "07:00", date: "2026-12-18", label: "x".repeat(60) },
+    ]);
+  });
 });

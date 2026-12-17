@@ -43,7 +43,12 @@ function clock(hhmm: string): string {
 function describe(a: VoiceAction): { Icon: (p: { size?: number }) => React.ReactElement; text: string } {
   switch (a.type) {
     case "alarm":
-      return { Icon: ClockIcon, text: `Alarm ${dayLabel(a.date)} at ${clock(a.time)}` };
+      return {
+        Icon: ClockIcon,
+        text: a.label
+          ? `Remind ${dayLabel(a.date)} at ${clock(a.time)} · ${a.label}`
+          : `Alarm ${dayLabel(a.date)} at ${clock(a.time)}`,
+      };
     case "task":
       return { Icon: CheckSquareIcon, text: a.dueDate ? `${a.title} · ${dayLabel(a.dueDate)}` : a.title };
     case "expense":

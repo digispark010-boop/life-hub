@@ -13,7 +13,8 @@
 import { localDateStr } from "../dates";
 
 export type VoiceAction =
-  | { type: "alarm"; time: string; date: string }
+  /** `label` names what a timed reminder is about; a plain alarm has none. */
+  | { type: "alarm"; time: string; date: string; label?: string }
   | { type: "task"; title: string; dueDate?: string }
   | { type: "expense"; amount: number; category: string }
   | { type: "note"; text: string }
@@ -27,22 +28,39 @@ const DAY_WORDS: Record<string, number> = {
 };
 
 /** Words between clauses: "…alarm vechiru apram …". Dropped. */
-const CONNECTORS = new Set(["apram", "apparam", "aprom", "appuram", "aprm", "then", "and", "also"]);
+const CONNECTORS = new Set(["apram", "apparam", "aprom", "appuram", "aprm", "then", "and", "also", ","]);
 
-const PM_WORDS = /\b(pm|evening|saayangalam|sayangalam|saayankalam|night|raathiri|rathiri|iravu|madhiyam|mathiyam|afternoon)\b/;
-const AM_WORDS = /\b(am|morning|kaalai|kaalaila|kalai|kalaila|kaalaiyila)\b/;
+const PM_WORDS = /\b(pm|e+v[ei]ning\w*|saayangalam|sayangalam|saayankalam|night|raathiri|rathiri|iravu|madhiyam|mathiyam|afternoon)\b/;
+const AM_WORDS = /\b(am|morning|kaalai|kaalaila|kalai|kalaila|kaalaiyila|kalala|kaalala)\b/;
 const ALARM_WORDS = /\b(alarm|ezhuppu|ezhupu|wake)\b/;
 const NOTE_TRIGGER = /^(?:(?:idha|itha|this)\s+)?(?:note\s+pannu|note\s+panni\s+vai|ezhudhi\s+vai|ezhuthi\s+vai|note|write\s+down)\b\s*/;
 const NOTE_INSIDE = /\b(?:idha|itha|this)?\s*(?:ezhudhi|ezhuthi)\s+vai\b\s*/;
 const CURRENCY = /\b(rupees|rupee|rs|ruba|rubaa|rupa|rupaa|roobai|inr)\b|₹/;
 const SPEND = /\b(selavu|spent|spend|expense|expenses|pottaen|potten|pottan|kuduthen|kuduthaen)\b/;
 /** "remind" as Whisper spells it in a Tanglish sentence ("remain pannavum"). */
-const REMIND_WORDS = new Set(["remind", "remaind", "remain", "reminder", "remainder"]);
+const REMIND_WORDS = new Set([
+  "remind", "remaind", "remain", "reminder", "remainder", "rimain", "riman", "rimaind", "rimind",
+]);
 /** Glue words that carry no item of their own: "athai ait pannitu" (add it). */
 const GLUE_WORDS = new Set([
   "athai", "adhai", "atha", "adha", "ait", "add", "pannitu", "pannidu", "vanthu", "vandhu",
   "ok", "okay", "sari",
 ]);
+/** Words that only ask to be reminded or to add what was said: "so rimain
+ *  pannu" after a thing to do is about that thing, not a new item. */
+const isFiller = (w: string) =>
+  GLUE_WORDS.has(w) || REMIND_WORDS.has(w) || /^pann/.test(w) || w === "so" || w === "me";
+/** A clock time said out loud: "5 oclock", "6 manikku", "7:30 pm". A bare
+ *  number is not one, so "1000 rupaa" never becomes a time. */
+const SAID_TIME = /\b(\d{1,2})(?:[:.](\d{2}))? ?(?:oclock|manikku|mani|am|pm)\b/;
+/** "add milk to shopping list", "shopping list la milk add pannu". */
+const SHOPPING_LIST = /\bshopping list\b/;
+const SHOPPING_FILLER = new Set([
+  "add", "me", "in", "to", "into", "on", "the", "my", "a", "shopping", "list", "la", "le", "il",
+  "pannu", "podu", "sethu", "sei", "put", "please",
+]);
+const REMIND_FILLER = new Set(["for", "about", "at", "to", "ku", "kku", "me", "so", "that", "the"]);
+
 /** "2 naal piraku", "3 naalkkup piraku", "after 2 days", "in 4 days": N days from today. */
 const DAYS_LATER =
   /\b(?:(?:after|in) (\d{1,2}) days?|(\d{1,2}) (?:naal\w*|days?) (?:piraku|pirahu|kazhichu|kalichu|kalichi|later|appuram|apram))\b/;
@@ -82,10 +100,12 @@ const LEADING_FILLER = [
  *  and the polite "please do" form Whisper writes: tharavum, pannavum. */
 const isMustVerb = (w: string) =>
   (w.length > 4 && /(?:anum|aanum|num)$/.test(w) && !/^(minimum|maximum)$/.test(w)) ||
+  // "tharanuno", "pukpaananuno": Whisper's "tharanum-nu", "book pannanum-nu".
+  (w.length > 6 && /anuno$/.test(w)) ||
   (w.length > 5 && /avum$/.test(w));
 
-/** Whisper's spellings of "alarm" in Tanglish speech: alaram, alarum, azhairum. */
-const ALARM_SPELLING = /^a(?:l|z|zh)ai?r[au]m$/;
+/** Whisper's spellings of "alarm" in Tanglish speech: alaram, alarum, azhairum, azhama. */
+const ALARM_SPELLING = /^a(?:l|z|zh)a(?:i?r[au]m|ma)$/;
 
 /**
  * Edit distance with adjacent swaps counted as one edit ("alram" → "alarm").
@@ -120,17 +140,22 @@ function canonical(word: string): string {
 }
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+/** A note keeps its commas as written: "call amma , buy milk" → "call amma, buy milk". */
+const tidy = (s: string) => s.replace(/\s+,/g, ",").replace(/^[\s,]+|[\s,]+$/g, "");
 
 function normalize(text: string): string {
   return text
     .toLowerCase()
     .replace(/(\d),(?=\d{3}\b)/g, "$1") // 12,000 → 12000
     .replace(/o['’]?\s?clock/g, "oclock")
+    // Whisper's Tanglish "o'clock-aaga": okkilaaka, oclockaaga.
+    .replace(/\b(?:okk?ilaa?k\w*|oclock\w+)/g, "oclock")
+    // A comma or full stop ends a clause: "…tharanuno, so rimain pannu, …".
+    .replace(/[,;]|\.(?!\d)/g, " , ")
     // "8tu", "6mani", "8am": a number glued to a word is two words.
     .replace(/(\d)([a-z])/g, "$1 $2")
     .replace(/₹\s*/g, "₹ ")
-    .replace(/[^\w\s:.₹]/g, " ")
-    .replace(/\.(?!\d)/g, " ")
+    .replace(/[^\w\s:.,₹]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -229,22 +254,31 @@ export function parseVoiceCommand(text: string, now = new Date()): VoiceAction[]
   // "note: call amma and buy milk" is one note, not a note and a task.
   const startNote = norm.match(NOTE_TRIGGER);
   if (startNote) {
-    const body = norm.slice(startNote[0].length).trim();
+    const body = tidy(norm.slice(startNote[0].length));
     return body ? [{ type: "note", text: cap(body) }] : [];
   }
   const inNote = norm.match(NOTE_INSIDE);
   if (inNote && inNote.index !== undefined && inNote.index < 12) {
-    const body = (norm.slice(0, inNote.index) + " " + norm.slice(inNote.index + inNote[0].length)).trim();
+    const body = tidy(norm.slice(0, inNote.index) + " " + norm.slice(inNote.index + inNote[0].length));
     return body ? [{ type: "note", text: cap(body.replace(/^(idha|itha|this)\s+/, "")) }] : [];
   }
 
   const actions: VoiceAction[] = [];
   let dayContext: number | null = null;
+  let previousClause = "";
 
   for (const clauseWords of clausesOf(norm.split(" ").map(canonical))) {
     // "athai ait pannitu" (add it) after a must-verb is its own clause of
     // glue words only. It asks for nothing, so it makes no line.
     if (clauseWords.every((w) => GLUE_WORDS.has(w))) continue;
+    // "naalaikku," on its own sets the day for what follows.
+    if (clauseWords.every((w) => w in DAY_WORDS)) {
+      dayContext = DAY_WORDS[clauseWords[0]];
+      continue;
+    }
+    // "so rimain pannu" after a thing to do asks for a reminder of that
+    // thing, already on its line, so it makes no line of its own.
+    if (clauseWords.every(isFiller)) continue;
     let clause = clauseWords.join(" ");
     let laterBy: number | null = null;
     const later = clause.match(DAYS_LATER);
@@ -254,6 +288,8 @@ export function parseVoiceCommand(text: string, now = new Date()): VoiceAction[]
         .replace(/\s+/g, " ")
         .trim();
     }
+    const clauseBefore = previousClause;
+    previousClause = clause;
     const words = clause.split(" ");
     const said = laterBy ?? dayOffsetIn(words);
     if (said !== null) dayContext = said;
@@ -275,9 +311,67 @@ export function parseVoiceCommand(text: string, now = new Date()): VoiceAction[]
       continue;
     }
 
+    // "add milk to shopping list": the app has no shopping list yet, so it's
+    // a task to buy it.
+    if (SHOPPING_LIST.test(clause)) {
+      const item = content.filter((w) => !SHOPPING_FILLER.has(w)).join(" ");
+      if (item) {
+        actions.push({ type: "task", title: `Buy ${item}` });
+        continue;
+      }
+    }
+
+    const isRemind = /^(?:\w+ )?remind me\b/.test(clause) || content.some((w) => REMIND_WORDS.has(w));
+
+    // A reminder with a clock time is a one-off alarm named after the thing:
+    // "remind me 5 oclock for doomsday ticket tomorrow". With nothing but the
+    // time ("5 oclock rimain pannu"), it is about the thing just before it.
+    const saidTime = isRemind && !SPEND.test(clause) ? content.join(" ").match(SAID_TIME) : null;
+    if (saidTime) {
+      const rest = content
+        .join(" ")
+        .replace(saidTime[0], " ")
+        .split(" ")
+        .filter((w) => w && !isFiller(w) && !AM_WORDS.test(w) && !PM_WORDS.test(w));
+      while (rest.length && REMIND_FILLER.has(rest[0])) rest.shift();
+      const previous = actions[actions.length - 1];
+      const label = rest.length
+        ? cap(stripTrailing(stripLeading(rest)).join(" "))
+        : previous?.type === "task"
+          ? previous.title
+          : "";
+      if (label) {
+        let h = Number(saidTime[1]);
+        const m = Number(saidTime[2] ?? 0);
+        // "5 oclock" for a reminder is 5 PM; it takes a morning word to mean AM.
+        const pm = PM_WORDS.test(clause) || PM_WORDS.test(clauseBefore) || (h >= 1 && h <= 7);
+        if (!AM_WORDS.test(clause) && pm && h < 12) h += 12;
+        if (h <= 23 && m <= 59) {
+          const time = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+          let date: string;
+          if (!rest.length && previous?.type === "task") {
+            actions.pop();
+            date = previous.dueDate ?? addDays(now, dayContext ?? 0);
+          } else {
+            let offset = said ?? dayContext;
+            if (offset === null) {
+              const passed = h * 60 + m <= now.getHours() * 60 + now.getMinutes();
+              offset = passed ? 1 : 0;
+            }
+            date = addDays(now, offset);
+          }
+          actions.push({
+            type: "alarm",
+            time,
+            date,
+            label: cap(label.replace(/\b(?:e+v[ei]ning\w*)\b\s*/gi, "").trim()) || label,
+          });
+          continue;
+        }
+      }
+    }
     // Money still to give or send ("Gopal ku 1000 rupaa tharavum") is a job
     // to do, not money spent; only a spend word makes it an expense.
-    const isRemind = /^(?:\w+ )?remind me\b/.test(clause) || content.some((w) => REMIND_WORDS.has(w));
     const asksToDo = isRemind || content.some(isMustVerb);
     if (asksToDo && !SPEND.test(clause)) {
       const title = stripTrailing(stripLeading(content)).join(" ");
