@@ -36,7 +36,7 @@ export async function applyVoiceActions(
     switch (a.type) {
       case "alarm": {
         const row = {
-          label: "",
+          label: a.label ?? "",
           time: a.time,
           days: [] as number[],
           onDate: a.date,

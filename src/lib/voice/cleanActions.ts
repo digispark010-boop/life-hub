@@ -7,6 +7,8 @@ import type { VoiceAction } from "./parseCommand";
 
 const MAX_ITEMS = 10;
 const MAX_TEXT = 200;
+/** An alarm's name: what a timed reminder is about ("Book Doomsday ticket"). */
+const MAX_LABEL = 60;
 
 const isDate = (v: unknown): v is string => {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
@@ -37,7 +39,13 @@ export function cleanActions(raw: unknown): VoiceAction[] {
     switch (a.type) {
       case "alarm":
         if (isTime(a.time) && isDate(a.date)) {
-          out.push({ type: "alarm", time: a.time.padStart(5, "0"), date: a.date });
+          const label = shortText(a.label)?.slice(0, MAX_LABEL);
+          out.push({
+            type: "alarm",
+            time: a.time.padStart(5, "0"),
+            date: a.date,
+            ...(label ? { label } : {}),
+          });
         }
         break;
       case "task": {

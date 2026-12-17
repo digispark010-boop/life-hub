@@ -242,3 +242,56 @@ describe("Tanglish as Whisper writes it (owner's phone, 2026-12-17)", () => {
     ]);
   });
 });
+
+describe("reminders with a time, shopping list, commas (owner's phone, 2026-12-17 night)", () => {
+  const NIGHT = new Date(2026, 11, 17, 23, 11);
+  const night = (s: string) => parseVoiceCommand(s, NIGHT);
+
+  it("English: shopping list, a 5 o'clock reminder and a 6 AM alarm", () => {
+    expect(
+      night(
+        "Add me milk in shopping list and remind me 5 o'clock for doomsday ticket tomorrow and put alarm for 6 o'clock morning tomorrow.",
+      ),
+    ).toEqual([
+      { type: "task", title: "Buy milk" },
+      { type: "alarm", time: "17:00", date: "2026-12-18", label: "Doomsday ticket" },
+      { type: "alarm", time: "06:00", date: "2026-12-18" },
+    ]);
+  });
+
+  it("Tanglish as Whisper wrote it: money to give, 6 AM alarm, ticket reminder at 5", () => {
+    expect(
+      night(
+        "varuvan naalaikku 8000 paa tharanuno, so rimain pannu, antu naalaik kalala 6 manikku azhama messiru, naalaikku eeviningk mstaey thikket pukpaananuno rimain pannu, 5 okkilaaka rimain pannu",
+      ),
+    ).toEqual([
+      { type: "task", title: "Varuvan 8000 paa tharanuno", dueDate: "2026-12-18" },
+      { type: "alarm", time: "06:00", date: "2026-12-18" },
+      { type: "alarm", time: "17:00", date: "2026-12-18", label: "Mstaey thikket pukpaananuno" },
+    ]);
+  });
+
+  it("a reminder hour with a morning word stays AM", () => {
+    expect(night("naalaikku kaalaila 6 manikku gym remind pannu")).toEqual([
+      { type: "alarm", time: "06:00", date: "2026-12-18", label: "Gym" },
+    ]);
+  });
+
+  it("a reminder with no clock time is still a task", () => {
+    expect(night("remind me to pay electricity bill tomorrow")).toEqual([
+      { type: "task", title: "Pay electricity bill", dueDate: "2026-12-18" },
+    ]);
+  });
+
+  it("a day said alone before a comma carries on", () => {
+    expect(night("naalaikku, 8 manikku alarm")).toEqual([
+      { type: "alarm", time: "08:00", date: "2026-12-18" },
+    ]);
+  });
+
+  it("a note keeps its commas", () => {
+    expect(night("note call amma, buy milk")).toEqual([
+      { type: "note", text: "Call amma, buy milk" },
+    ]);
+  });
+});
