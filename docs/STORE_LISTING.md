@@ -11,7 +11,7 @@ submitting if the app has changed since.
 These are not polish. Play will reject or block the app without them.
 
 **Progress 2026-11-27:** #1 wired (key made, CI ready — owner runs one script,
-see `RELEASE_SIGNING.md`); #4 done — <https://ragulsapp.github.io/life-hub/privacy.html>;
+see `RELEASE_SIGNING.md`); #4 done — <https://digispark010-boop.github.io/life-hub/privacy.html>;
 #5 done (versionCode = CI run number). #2 kept as is (alarm-clock declaration).
 #3 waits on a phone test.
 

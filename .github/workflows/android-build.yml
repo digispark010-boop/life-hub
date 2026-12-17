@@ -16,6 +16,7 @@ jobs:
     env:
       # Secrets can't be tested in a step's `if:` directly.
       HAS_RELEASE_KEY: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+      HAS_PLAY_SA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,6 +41,12 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      # Play Store checks run on main only: the voice-commands test build
+      # needs INTERNET for the voice server and is never sent to Play.
+      - name: Play Store pre-flight policy check
+        if: ${{ github.ref_name == 'main' }}
+        run: npm run play:check
 
       # Voice server (voice-commands test build only uses it). The key comes
       # from the VOICE_KEY repo secret; without it the app keeps using the
@@ -85,6 +92,19 @@ jobs:
         with:
           name: life-mentor-release-aab
           path: android/app/build/outputs/bundle/release/*.aab
+
+      # Optional auto-upload to Google Play Closed Testing (beta track).
+      # Inactive until PLAY_SERVICE_ACCOUNT_JSON is added to GitHub Secrets
+      # (note: upload the very first AAB manually in Play Console first).
+      - name: Upload AAB to Google Play (Closed Testing)
+        if: ${{ env.HAS_RELEASE_KEY == 'true' && env.HAS_PLAY_SA == 'true' && github.ref_name == 'main' }}
+        uses: r0adkll/upload-google-play@v1.1.3
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.ragulkumar.lifehub
+          releaseFiles: android/app/build/outputs/bundle/release/*.aab
+          track: beta
+          status: completed
 
       - name: Locate APK
         id: apk

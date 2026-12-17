@@ -194,7 +194,7 @@ export async function scheduleDailyReminder(
         body,
         // Without a channel carrying a sound, this arrives silently.
         channelId: channelId(reminderSound),
-        schedule: { on: { hour, minute }, allowWhileIdle: true },
+        schedule: { on: { hour, minute, second: 0 }, allowWhileIdle: true },
         extra,
       },
     ],
@@ -244,7 +244,7 @@ export async function scheduleAlarm(alarm: {
     slot,
     // Capacitor weekdays are 1=Sunday..7=Saturday; ours are 0=Sunday. Slot 7
     // is the every-day case, a plain daily repeat with no weekday.
-    on: slot === 7 ? { hour, minute } : { weekday: slot + 1, hour, minute },
+    on: slot === 7 ? { hour, minute, second: 0 } : { weekday: slot + 1, hour, minute, second: 0 },
   }));
 
   // A one-off fires once, at one moment. It used to be a daily repeat here,

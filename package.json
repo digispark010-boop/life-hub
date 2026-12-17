@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "vitest run",
-    "preview": "vite preview"
+    "play:check": "node scripts/play-preflight.mjs",
+    "preview": "vite preview",
+    "postinstall": "node scripts/patch-local-notifications.mjs"
   },
   "dependencies": {
     "@capacitor-community/speech-recognition": "^7.0.1",
