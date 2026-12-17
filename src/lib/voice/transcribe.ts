@@ -1,8 +1,8 @@
 /**
  * Sends a recorded message to the owner's own n8n server, which asks
- * OpenRouter's free Fish Audio "Transcribe 2 Pro" model for the text.
+ * Groq's free Whisper model (whisper-large-v3) for the text.
  *
- * The OpenRouter key stays on that server. The app only carries a voice key
+ * The Groq key stays on that server. The app only carries a voice key
  * for the server's Basic Auth, set at build time from the VOICE_KEY GitHub
  * secret; without it, the app uses the phone's own listener instead.
  *

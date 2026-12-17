@@ -258,7 +258,7 @@ export function VoiceCapture({ onDone }: { onDone: () => void }) {
       {canListen && (
         <p className="text-caption text-slate-500 dark:text-slate-400">
           {mode === "server"
-            ? "Your recording goes to your own Life Mentor voice server, which uses a speech-to-text service (Fish Audio, through OpenRouter) to turn it into text. The recording isn't kept on the phone."
+            ? "Your recording goes to your own Life Mentor voice server, which uses a speech-to-text service (Whisper, run by Groq) to turn it into text. The recording isn't kept on the phone."
             : "Your phone's speech service turns voice into text and may go online to do it. Life Mentor only gets the text."}
         </p>
       )}
